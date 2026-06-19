@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Verifact">
+  <defs>
+    <linearGradient id="vf" x1="6" y1="4" x2="58" y2="60" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#635bff"/>
+      <stop offset="0.55" stop-color="#8b7bff"/>
+      <stop offset="1" stop-color="#b07cff"/>
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="16" fill="url(#vf)"/>
+  <path d="M32 12.5 L48.5 18.8 V31.5 C48.5 42.6 41.6 49.2 32 53 C22.4 49.2 15.5 42.6 15.5 31.5 V18.8 Z"
+        fill="#ffffff" fill-opacity="0.14"/>
+  <path d="M32 12.5 L48.5 18.8 V31.5 C48.5 42.6 41.6 49.2 32 53 C22.4 49.2 15.5 42.6 15.5 31.5 V18.8 Z"
+        fill="none" stroke="#ffffff" stroke-width="2.6" stroke-linejoin="round"/>
+  <path d="M23.5 31.8 L29.5 38 L41 25.5"
+        fill="none" stroke="#ffffff" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
