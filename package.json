@@ -1,0 +1,14 @@
+{
+  "name": "verifact-deploy",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Deployment tooling for the Verifact intelligent contract (Testnet Bradbury).",
+  "scripts": {
+    "deploy": "node scripts/deploy.mjs"
+  },
+  "dependencies": {
+    "dotenv": "16.4.7",
+    "genlayer-js": "1.1.8"
+  }
+}
