@@ -13,7 +13,7 @@ import {
   readByRequester,
   type Attestation,
 } from "./lib/contract";
-import { formatGEN, shortAddr } from "./lib/format";
+import { formatGEN, shortAddr, describeError } from "./lib/format";
 import { StatCard, AttestationTable, AttestationDetail } from "./components";
 import { NewAttestation } from "./NewAttestation";
 import { WalletButton, useWallet } from "./wallet";
@@ -52,7 +52,7 @@ export default function App() {
       setRecent(r);
     } catch (e) {
       console.error("load failed", e);
-      setLoadError(e instanceof Error ? e.message : String(e));
+      setLoadError(describeError(e));
     } finally {
       setLoading(false);
     }

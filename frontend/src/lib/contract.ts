@@ -2,6 +2,7 @@ import { TransactionStatus, ExecutionResult } from "genlayer-js/types";
 import type { GenLayerClient, TransactionHash } from "genlayer-js/types";
 import { getReadClient } from "./genlayer";
 import { CONTRACT_ADDRESS } from "../config";
+import { describeError } from "./format";
 
 export interface Attestation {
   id: string;
@@ -13,6 +14,7 @@ export interface Attestation {
   confidence: "high" | "medium" | "low" | string;
   caveats: string;
   screenshot_hash: string;
+  screenshot_b64: string;
   created_at: string;
   status: string;
 }
@@ -108,8 +110,21 @@ export async function requestAttestation(
   });
 
   onStatus?.("done");
+  const receiptAny = receipt as {
+    txExecutionResultName?: string;
+    failureReason?: unknown;
+  };
   const success =
-    (receipt as { txExecutionResultName?: string }).txExecutionResultName ===
-    ExecutionResult.FINISHED_WITH_RETURN;
+    receiptAny.txExecutionResultName === ExecutionResult.FINISHED_WITH_RETURN;
+
+  if (!success) {
+    // The transaction was finalized but not with a successful return — e.g. a
+    // contract revert or consensus failure. Surface the real reason instead of
+    // letting a raw structured object bubble up as "[object Object]".
+    throw new Error(
+      describeError(receiptAny.failureReason) ||
+        "Attestation failed: consensus did not finalize with a successful result.",
+    );
+  }
   return { txHash: String(txHash), success };
 }

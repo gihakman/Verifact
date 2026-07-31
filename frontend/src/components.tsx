@@ -144,6 +144,40 @@ export function AttestationDetail({
   onClose: () => void;
 }) {
   const shareUrl = `${window.location.origin}${window.location.pathname}#/a/${a.id}`;
+  const hasCapture = Boolean(a.screenshot_b64);
+  const captureSrc = hasCapture ? `data:image/png;base64,${a.screenshot_b64}` : null;
+  // Integrity check, run client-side: re-hash the stored capture and compare
+  // to the on-chain screenshot_hash. Proves the capture is integrity-bound.
+  const [integrity, setIntegrity] = useState<"pending" | "ok" | "mismatch" | "error">(
+    "pending",
+  );
+  useEffect(() => {
+    let cancelled = false;
+    async function verify() {
+      if (!hasCapture) {
+        setIntegrity("pending");
+        return;
+      }
+      try {
+        const bin = atob(a.screenshot_b64);
+        const bytes = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+        const digest = await crypto.subtle.digest("SHA-256", bytes);
+        const hex = Array.from(new Uint8Array(digest))
+          .map((b) => b.toString(16).padStart(2, "0"))
+          .join("");
+        if (cancelled) return;
+        setIntegrity(hex === a.screenshot_hash ? "ok" : "mismatch");
+      } catch {
+        if (!cancelled) setIntegrity("error");
+      }
+    }
+    verify();
+    return () => {
+      cancelled = true;
+    };
+  }, [a.screenshot_b64, a.screenshot_hash, hasCapture]);
+
   return (
     <motion.div
       className="card"
@@ -185,6 +219,34 @@ export function AttestationDetail({
           <dt>Screenshot hash</dt>
           <dd className="mono truncate" title={a.screenshot_hash}>
             {a.screenshot_hash || "—"}
+          </dd>
+          <dt>Captured screenshot</dt>
+          <dd>
+            {captureSrc ? (
+              <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                <img
+                  src={captureSrc}
+                  alt={`Screenshot captured for attestation #${a.id}`}
+                  style={{
+                    maxWidth: "100%",
+                    border: "1px solid #232a36",
+                    borderRadius: 8,
+                  }}
+                />
+                <span className="muted" style={{ fontSize: 12 }}>
+                  Integrity:{" "}
+                  {integrity === "ok"
+                    ? "verified — sha256 matches on-chain hash"
+                    : integrity === "mismatch"
+                      ? "MISMATCH — capture hash does not match on-chain record"
+                      : integrity === "error"
+                        ? "could not verify"
+                        : "verifying…"}
+                </span>
+              </div>
+            ) : (
+              <span className="muted">Capture not stored for this attestation.</span>
+            )}
           </dd>
           <dt>Timestamp</dt>
           <dd>{a.created_at}</dd>

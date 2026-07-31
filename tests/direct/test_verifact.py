@@ -117,6 +117,16 @@ def test_request_attestation_stores_record(direct_vm, direct_deploy, direct_alic
     assert rec["requester"].lower() == _hex(direct_alice).lower()
     # screenshot hash present (sha256 hex of the rendered bytes)
     assert len(rec["screenshot_hash"]) == 64
+    # Retrievable, integrity-bound capture: the base64 bytes are stored
+    # on-chain and must hash back to screenshot_hash. (In direct-test mode the
+    # mocked screenshot image is empty bytes, so we verify the integrity
+    # relationship rather than non-emptiness — on-chain renders real pages.)
+    import base64 as _b64, hashlib as _hl
+    assert "screenshot_b64" in rec
+    assert (
+        _hl.sha256(_b64.b64decode(rec["screenshot_b64"])).hexdigest()
+        == rec["screenshot_hash"]
+    )
 
 
 def test_by_requester_and_recent(direct_vm, direct_deploy, direct_alice):
@@ -164,3 +174,84 @@ def test_validator_disagrees_on_flipped_claim(direct_vm, direct_deploy, direct_a
         ),
     )
     assert direct_vm.run_validator() is False
+
+
+# --------------------------------------------------- strict boolean parsing
+def test_string_false_is_not_shown(direct_vm, direct_deploy, direct_alice):
+    """The LLM returning the STRING "false" must record claim_present=False,
+    not True. Naive bool("false") == True would flip the verdict (the exact
+    'strictly parse the Boolean' review point)."""
+    c = direct_deploy(CONTRACT, FEE, sdk_version="v0.2.1")
+    _mock_eval(
+        direct_vm,
+        llm_json=json.dumps(
+            {"claim_present": "false", "exact_text": "", "confidence": "high", "caveats": ""}
+        ),
+    )
+    direct_vm.sender = direct_alice
+    direct_vm.value = FEE
+    c.request_attestation("https://example.com", "Shows 21M supply?")
+    rec = c.get_attestation(0)
+    assert rec["claim_present"] is False
+
+
+def test_non_boolean_claim_present_reverts(direct_vm, direct_deploy, direct_alice):
+    """An ambiguous claim_present (e.g. "maybe") is rejected with an LLM error
+    rather than silently coerced."""
+    c = direct_deploy(CONTRACT, FEE, sdk_version="v0.2.1")
+    _mock_eval(
+        direct_vm,
+        llm_json=json.dumps(
+            {"claim_present": "maybe", "exact_text": "", "confidence": "high", "caveats": ""}
+        ),
+    )
+    direct_vm.sender = direct_alice
+    direct_vm.value = FEE
+    with direct_vm.expect_revert("claim_present"):
+        c.request_attestation("https://example.com", "Shows 21M supply?")
+
+
+# ----------------------------------------------- validator evidence agreement
+def test_validator_disagrees_on_different_exact_text(direct_vm, direct_deploy, direct_alice):
+    """Validators must agree on evidence-bearing fields, not just the verdict.
+    Same claim_present and same capture, but different supporting text
+    (exact_text) -> disagreement, because the evidence the verdict rests on
+    differs.
+
+    (screenshot_hash cannot be varied in direct-test mode: the mocked
+    screenshot image is always empty bytes, so every render yields the same
+    hash. exact_text is LLM-derived and fully controllable via mocks, so it
+    is the evidence field we exercise here.)
+    """
+    c = direct_deploy(CONTRACT, FEE, sdk_version="v0.2.1")
+    _mock_eval(direct_vm)
+    direct_vm.sender = direct_alice
+    direct_vm.value = FEE
+    c.request_attestation("https://example.com", "Shows 21M supply?")
+
+    # Validator re-renders the same page (same web mock) but the LLM returns
+    # DIFFERENT supporting text. Register ONLY this mock so the validator
+    # cannot match the leader's earlier mock.
+    direct_vm.clear_mocks()
+    direct_vm.mock_web(r".*", {"status": 200, "body": "<html>tokenomics</html>"})
+    direct_vm.mock_llm(
+        r".*attestation agent.*",
+        json.dumps(
+            {"claim_present": True, "exact_text": "Total supply capped at 21 million",
+             "confidence": "high", "caveats": ""}
+        ),
+    )
+    assert direct_vm.run_validator() is False
+
+
+def test_validator_agrees_when_evidence_matches(direct_vm, direct_deploy, direct_alice):
+    """When verdict AND evidence-bearing fields (exact_text) all match, the
+    validator agrees — confirms the new evidence check does not over-reject
+    honest consensus."""
+    c = direct_deploy(CONTRACT, FEE, sdk_version="v0.2.1")
+    _mock_eval(direct_vm)
+    direct_vm.sender = direct_alice
+    direct_vm.value = FEE
+    c.request_attestation("https://example.com", "Shows 21M supply?")
+    # Validator sees the same page and same evidence -> agree.
+    assert direct_vm.run_validator() is True

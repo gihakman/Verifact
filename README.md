@@ -98,14 +98,31 @@ View methods: `get_fee`, `get_owner`, `get_attestation_count`, `get_attestation`
 
 **Equivalence strategy.** Each validator independently re-renders and re-analyzes
 the page, then agreement is decided on the stable fields: the `claim_present`
-boolean must match exactly, and confidence must not directly contradict the
-leader. Free-text fields (extracted text, caveats) are informational and excluded
-from consensus, so honest validators agree despite wording differences. Errors are
-classified (`EXPECTED`, `EXTERNAL`, `TRANSIENT`, `LLM_ERROR`) so validators only
-agree on deterministic failures.
+boolean must match exactly, the evidence-bearing fields (`screenshot_hash` and
+`exact_text`) must match so every validator rests its verdict on the same capture
+and supporting text, and confidence must not directly contradict the leader.
+Caveats remain informational and excluded from consensus, so honest validators
+agree despite wording differences in qualifications. Errors are classified
+(`EXPECTED`, `EXTERNAL`, `TRANSIENT`, `LLM_ERROR`) so validators only agree on
+deterministic failures.
+
+**Independent auditability.** Each attestation is independently auditable:
+
+- **Retrievable, integrity-bound capture.** The leader's screenshot bytes are
+  stored on-chain as base64 (`screenshot_b64`) alongside the sha256
+  `screenshot_hash`. Any auditor can decode the capture and re-hash it to
+  confirm it matches the recorded hash — no external pinning service required.
+- **Strict Boolean parsing.** `claim_present` is parsed strictly: real booleans
+  and the textual spellings `true`/`false`/`yes`/`no`/`1`/`0` are accepted; any
+  ambiguous value is rejected as an `LLM_ERROR` (naive `bool("false") == True`
+  would otherwise flip a "not shown" verdict into "shown").
+- **Evidence-bearing consensus.** Validators agree on `screenshot_hash` and
+  `exact_text` as well as the verdict, so the on-chain result is bound to the
+  evidence every validator saw.
 
 Validated with the GenVM linter and covered by direct-mode tests for storage,
-access control, fee enforcement, input validation, and validator agreement.
+access control, fee enforcement, input validation, strict Boolean parsing, and
+validator agreement (verdict and evidence).
 
 ```bash
 genvm-lint check contracts/verifact.py

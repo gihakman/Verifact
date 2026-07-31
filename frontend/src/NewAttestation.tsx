@@ -2,7 +2,7 @@ import { useState } from "react";
 import { motion } from "framer-motion";
 import { useWallet } from "./wallet";
 import { requestAttestation } from "./lib/contract";
-import { formatGEN } from "./lib/format";
+import { formatGEN, describeError } from "./lib/format";
 
 const TEMPLATES = [
   "Does this page state a maximum token supply?",
@@ -55,7 +55,7 @@ export function NewAttestation({
       }
     } catch (e) {
       setPhase("error");
-      setError(e instanceof Error ? e.message : String(e));
+      setError(describeError(e));
     }
   }
 

@@ -19,6 +19,7 @@ from genlayer import *
 
 import json
 import hashlib
+import base64
 import typing
 from dataclasses import dataclass
 
@@ -43,6 +44,7 @@ class Attestation:
     confidence: str         # "high" | "medium" | "low"
     caveats: str            # qualifications / dynamic-content notes
     screenshot_hash: str    # sha256 hex of the leader's screenshot bytes
+    screenshot_b64: str     # base64 of the leader's screenshot bytes (retrievable capture)
     created_at: str         # ISO 8601 transaction datetime
     status: str             # "final"
 
@@ -101,6 +103,16 @@ class Verifact(gl.Contract):
             if bool(my["claim_present"]) != bool(leader_data["claim_present"]):
                 return False
 
+            # Tier 2: agree on evidence-bearing fields. The verdict is only as
+            # trustworthy as the evidence behind it, so validators must agree on
+            # the capture itself (screenshot_hash) and the supporting text the
+            # verdict rests on (exact_text). This makes each attestation
+            # independently auditable: every validator saw the same page bytes.
+            if str(my.get("screenshot_hash", "")) != str(leader_data.get("screenshot_hash", "")):
+                return False
+            if str(my.get("exact_text", "")) != str(leader_data.get("exact_text", "")):
+                return False
+
             # Tier 3: confidence must not directly contradict. If the leader is
             # "high" but this validator is not, the evidence is too ambiguous.
             if leader_data["confidence"] == "high" and my["confidence"] != "high":
@@ -122,6 +134,7 @@ class Verifact(gl.Contract):
             confidence=str(result.get("confidence", "low")),
             caveats=str(result.get("caveats", "")),
             screenshot_hash=str(result.get("screenshot_hash", "")),
+            screenshot_b64=str(result.get("screenshot_b64", "")),
             created_at=self._now(),
             status="final",
         )
@@ -199,6 +212,7 @@ class Verifact(gl.Contract):
             "confidence": a.confidence,
             "caveats": a.caveats,
             "screenshot_hash": a.screenshot_hash,
+            "screenshot_b64": a.screenshot_b64,
             "created_at": a.created_at,
             "status": a.status,
         }
@@ -230,18 +244,24 @@ def _evaluate(url: str, prompt: str) -> dict:
     data = _coerce(raw)
 
     # sha256 over the raw screenshot bytes for an integrity reference.
-    shot_hash = hashlib.sha256(screenshot.raw).hexdigest()
+    shot_bytes = bytes(screenshot.raw)
+    shot_hash = hashlib.sha256(shot_bytes).hexdigest()
+    # Retrivable, integrity-bound capture: store the bytes base64-encoded so
+    # any auditor can reconstruct the exact screenshot the leader saw and
+    # verify it against screenshot_hash. No external pinning infra required.
+    shot_b64 = base64.b64encode(shot_bytes).decode("ascii")
 
     confidence = str(data.get("confidence", "low")).strip().lower()
     if confidence not in ("high", "medium", "low"):
         confidence = "low"
 
     return {
-        "claim_present": bool(data.get("claim_present", False)),
+        "claim_present": _strict_bool(data.get("claim_present")),
         "exact_text": str(data.get("exact_text", ""))[:2000],
         "confidence": confidence,
         "caveats": str(data.get("caveats", ""))[:1000],
         "screenshot_hash": shot_hash,
+        "screenshot_b64": shot_b64,
     }
 
 
@@ -258,6 +278,43 @@ def _coerce(raw: typing.Any) -> dict:
         except Exception:
             pass
     raise gl.vm.UserError(f"{ERROR_LLM} LLM returned non-JSON response")
+
+
+# Acceptable textual spellings of a boolean (strict, case-insensitive). Any
+# other value is ambiguous and rejected, because bool("false") == True in
+# Python — a naive cast would flip a "no" verdict into a "shown" attestation.
+_TRUE_LITERALS = {"true", "yes", "1", "t", "y"}
+_FALSE_LITERALS = {"false", "no", "0", "f", "n"}
+
+
+def _strict_bool(value: typing.Any) -> bool:
+    """Parse a boolean strictly.
+
+    Accepts a real Python bool, or a string/int spelling of one. Rejects
+    everything else (None, numbers other than 0/1, nested objects, unknown
+    words) with an LLM error so the validator rotation triggers rather than a
+    silent mis-recording of the verdict.
+    """
+    if isinstance(value, bool):
+        return value
+    if value is None:
+        raise gl.vm.UserError(f"{ERROR_LLM} claim_present missing from LLM response")
+    if isinstance(value, int):
+        if value == 0:
+            return False
+        if value == 1:
+            return True
+        raise gl.vm.UserError(f"{ERROR_LLM} claim_present must be true/false, got int {value}")
+    if isinstance(value, str):
+        v = value.strip().lower()
+        if v in _TRUE_LITERALS:
+            return True
+        if v in _FALSE_LITERALS:
+            return False
+        raise gl.vm.UserError(
+            f"{ERROR_LLM} claim_present must be true/false, got {value!r}"
+        )
+    raise gl.vm.UserError(f"{ERROR_LLM} claim_present must be true/false, got {type(value).__name__}")
 
 
 def _handle_leader_error(leaders_res: gl.vm.Result, redo: typing.Callable[[], dict]) -> bool:
